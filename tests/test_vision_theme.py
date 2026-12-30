@@ -40,6 +40,22 @@ def _synthetic_sheet(stage_count=6):
     return sheet
 
 
+def _transparent_sheet(fill, glow_alpha=0):
+    """투명 배경 시트. 투명한 곳의 숨은 색은 실제로 받은 그림처럼 검정이다."""
+    sheet = Image.new("RGBA", (1200, 400), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(sheet)
+    if glow_alpha:
+        draw.rectangle((0, 150, 1200, 380), fill=(255, 240, 230, glow_alpha))
+    for index in range(6):
+        radius = 42 + index * 7
+        center_x = 100 + index * 200
+        draw.ellipse(
+            (center_x - radius, 350 - radius * 2, center_x + radius, 350),
+            fill=fill,
+        )
+    return sheet
+
+
 class VisionThemeTests(unittest.TestCase):
     def test_generate_sheet_edits_the_attached_photo_with_required_settings(self):
         generated = Image.new("RGB", (1536, 1024), "white")
@@ -70,6 +86,9 @@ class VisionThemeTests(unittest.TestCase):
         self.assertEqual(kwargs["model"], vision_theme.MODEL)
         self.assertEqual(kwargs["size"], vision_theme.IMAGE_SIZE)
         self.assertEqual(kwargs["quality"], vision_theme.DEFAULT_QUALITY)
+        # 배경을 정하지 않으면(auto) 모델이 그때그때 흰색과 투명을 섞어 보낸다.
+        self.assertEqual(kwargs["background"], "transparent")
+        self.assertEqual(kwargs["output_format"], "png")
         self.assertNotIn("response_format", kwargs)
         self.assertEqual(Path(kwargs["image"].name), photo)
         self.assertEqual(kwargs["prompt"], vision_theme.SHEET_PROMPT)
@@ -139,6 +158,61 @@ class VisionThemeTests(unittest.TestCase):
             self.assertTrue((output / "_raw.png").is_file())
             with patch.object(desktop_cat, "FRAMES_BASE", str(frames_dir)):
                 self.assertIn("mypet", desktop_cat.discover_themes())
+
+    def test_a_transparent_sheet_is_cut_by_its_own_alpha(self):
+        """투명한 곳의 숨은 색이 검정이어도 여섯 마리로 나뉘어야 한다.
+
+        실제로 gpt-image-2.6-sunburst 가 이런 그림을 보냈고, 투명도를 버리고
+        RGB 로만 보면 온통 검은 한 덩어리로 보여 단계가 1개로 잡혔다.
+        """
+        detected, stages = vision_theme._prepare_stages(
+            _transparent_sheet(fill=(85, 55, 35, 255))
+        )
+        self.assertEqual(len(detected), 6)
+        self.assertEqual(len(stages), 6)
+
+    def test_white_fur_survives_on_a_transparent_sheet(self):
+        """흰 털은 배경이 아니다. 흰색을 지우는 방식이면 몸에 구멍이 난다."""
+        _, stages = vision_theme._prepare_stages(
+            _transparent_sheet(fill=(255, 255, 255, 255))
+        )
+        self.assertEqual(len(stages), 6)
+        for stage in stages:
+            center = (stage.width // 2, stage.height // 2)
+            self.assertEqual(stage.getpixel(center), (255, 255, 255, 255))
+
+    def test_a_glow_around_the_pets_is_not_part_of_them(self):
+        """크림색 강아지에서 실제로 받은 그림처럼, 빛 번짐이 여섯을 잇는 경우."""
+        for glow_alpha in (8, 100, 200):
+            with self.subTest(glow_alpha=glow_alpha):
+                detected, stages = vision_theme._prepare_stages(
+                    _transparent_sheet(
+                        fill=(85, 55, 35, 255), glow_alpha=glow_alpha
+                    )
+                )
+                self.assertEqual(len(detected), 6)
+                self.assertEqual(stages[0].getpixel((12, 12))[3], 0)
+
+    def test_stages_that_only_overlap_in_columns_are_separated(self):
+        """꼬리 위로 옆 강아지의 귀가 와도, 닿지 않았으면 서로 다른 단계다."""
+        sheet = _transparent_sheet(fill=(85, 55, 35, 255))
+        draw = ImageDraw.Draw(sheet)
+        # 첫째의 꼬리(아래)는 오른쪽으로, 둘째의 귀(위)는 왼쪽으로 뻗는다.
+        draw.rectangle((100, 330, 210, 345), fill=(200, 0, 0, 255))
+        draw.rectangle((190, 262, 300, 275), fill=(0, 0, 200, 255))
+        detected, stages = vision_theme._prepare_stages(sheet)
+        self.assertEqual(len(detected), 6)
+        self.assertGreater(detected[0][1], detected[1][0])
+        # 첫 단계 그림에 옆 강아지의 파란 귀가 섞여 들어오면 안 된다.
+        colours = [c for _, c in stages[0].getcolors(maxcolors=240 * 240)]
+        self.assertFalse([c for c in colours if c[2] > 150 and c[3] > 0])
+
+    def test_an_opaque_rgba_sheet_still_uses_the_white_background(self):
+        detected, stages = vision_theme._prepare_stages(
+            _synthetic_sheet().convert("RGBA")
+        )
+        self.assertEqual(len(detected), 6)
+        self.assertEqual(stages[0].getpixel((0, 0))[3], 0)
 
     def test_build_theme_retries_once_with_a_stronger_separation_prompt(self):
         with tempfile.TemporaryDirectory() as temp_dir:

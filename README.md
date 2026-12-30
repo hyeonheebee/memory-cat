@@ -20,7 +20,7 @@ turns an invisible system metric into something you can understand at a glance:
 the fuller your Mac's memory gets, the rounder your cat becomes.
 
 The killer demo feature makes that cat personal. Give Memory Cat one photo of
-your pet, and **gpt-image-2** creates a six-stage chonk progression that the app
+your pet, and **gpt-image-2.6-sunburst** creates a six-stage chonk progression that the app
 automatically converts into a custom desktop theme with six chonk stages.
 
 <a id="screenshots"></a>
@@ -104,7 +104,7 @@ automatically converts into a custom desktop theme with six chonk stages.
 
 ## Highlights · 핵심 기능
 
-- **One pet photo → one custom animated theme:** gpt-image-2 preserves your
+- **One pet photo → one custom animated theme:** gpt-image-2.6-sunburst preserves your
   pet's distinctive colors, markings, face, and ears while generating a
   six-stage horizontal sprite sheet. Memory Cat segments it and builds the
   theme automatically.<br>
@@ -316,7 +316,7 @@ check and delete anything yourself.<br>
 ## Runtime models · 사용하는 AI 모델
 
 - Performance diagnosis: **GPT-5.6** (`gpt-5.6-luna`)
-- Custom pet theme generation: **gpt-image-2**
+- Custom pet theme generation: **gpt-image-2.6-sunburst**
 
 <a id="built-in-themes"></a>
 
@@ -665,7 +665,7 @@ term:
 
 <a id="from-one-pet-photo-with-gpt-image-2"></a>
 
-### From one pet photo with gpt-image-2 · gpt-image-2로 반려동물 사진으로 테마 만들기
+### From one pet photo with gpt-image-2.6-sunburst · gpt-image-2.6-sunburst로 반려동물 사진으로 테마 만들기
 
 On macOS, right-click the cat and choose **Make a theme from my pet…**. After
 you select a photo and approve sending it to OpenAI, the app generates, imports,
@@ -684,7 +684,7 @@ python3 -m venv .venv
 ./.venv/bin/python vision_theme.py my-pet.jpg my-pet --quality medium
 ```
 
-`vision_theme.py` asks gpt-image-2 for six clearly separated versions of the
+`vision_theme.py` asks gpt-image-2.6-sunburst for six clearly separated versions of the
 same pet, from slim to extremely round. It then reuses the existing import
 pipeline to write those six stages out as `cat_00.png` through `cat_39.png`
 under
@@ -727,7 +727,7 @@ brain.py            GPT-5.6 performance diagnosis and safe Trash workflow
 personality.py      personality presets and custom prompt compiler
 i18n.py             English/Korean UI strings and chonk-stage names
 metrics.py          shared disk and memory measurements
-vision_theme.py     one pet photo -> gpt-image-2 custom theme
+vision_theme.py     one pet photo -> gpt-image-2.6-sunburst custom theme
 import_theme.py     sprite sheet segmentation and frame generation
 generate_frames.py  built-in theme generator
 windows/            lightweight Windows app (PySide6)
@@ -781,7 +781,7 @@ repository. My workflow for every feature:
    the fix with a regression test (`assertNotIn("response_format", kwargs)`).
 
 Models used at runtime: **GPT-5.6** (`gpt-5.6-luna`) powers the cat's
-personality-driven performance diagnosis; **gpt-image-2** generates the custom
+personality-driven performance diagnosis; **gpt-image-2.6-sunburst** generates the custom
 pet sprite sheets.
 
 <a id="author-and-license"></a>
