@@ -14,7 +14,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 import apppaths
 
@@ -23,6 +23,10 @@ FINAL = 240
 N_OUT = 40
 MARGIN = 10
 SENTINEL = (0, 255, 1)
+# 투명 배경 시트(AI 가 만든 것)를 나누는 기준.
+SOLID_ALPHA = 240             # 이만큼 불투명해야 몸으로 본다
+MIN_TRANSPARENT_SHARE = 0.1   # 이만큼 넘게 비어 있어야 투명 배경 시트로 본다
+MIN_SHAPE_SHARE = 0.004       # 전체 넓이의 이만큼도 안 되는 조각은 버린다
 
 
 def cut_background(path):
@@ -58,6 +62,68 @@ def segments(alpha):
         else:
             i += 1
     return segs
+
+
+def _connected_shapes(mask):
+    """``mask`` 에서 서로 이어진 덩어리를 ``(가로 조각 목록, 넓이)`` 로 모은다.
+
+    한 줄씩 훑어 윗줄 조각과 닿는 것끼리 묶는다. 조각은 ``(y, x0, x1)``.
+    """
+    parent, runs, previous = [], [], []
+
+    def root(index):
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    for y, row in enumerate(mask):
+        edges = np.flatnonzero(np.diff(np.r_[0, row.astype(np.int8), 0]))
+        current = []
+        for x0, x1 in zip(edges[::2].tolist(), edges[1::2].tolist()):
+            index = len(parent)
+            parent.append(index)
+            runs.append((y, x0, x1))
+            for above0, above1, above in previous:
+                if above0 < x1 and above1 > x0:
+                    parent[root(index)] = root(above)
+            current.append((x0, x1, index))
+        previous = current
+
+    shapes = {}
+    for index, run in enumerate(runs):
+        shapes.setdefault(root(index), []).append(run)
+    return [(group, sum(x1 - x0 for _, x0, x1 in group))
+            for group in shapes.values()]
+
+
+def transparent_stages(image):
+    """투명 배경 시트를 ``[((x0, x1), 잘라낸 RGBA), ...]`` 로 나눈다(왼쪽부터).
+
+    투명 배경 시트가 아니면 ``None``. 세로줄이 아니라 덩어리로 나누므로 꼬리와
+    옆 단계의 귀가 같은 세로줄에 있어도 된다. 거의 불투명한 곳만 몸으로 보므로
+    몸 둘레의 빛 번짐이 단계들을 이어 붙이지 못한다.
+    """
+    rgba = image.convert("RGBA")
+    alpha = np.asarray(rgba.getchannel("A"))
+    if (alpha < SOLID_ALPHA).mean() <= MIN_TRANSPARENT_SHARE:
+        return None
+
+    stages = []
+    for group, area in _connected_shapes(alpha >= SOLID_ALPHA):
+        if area < alpha.size * MIN_SHAPE_SHARE:
+            continue
+        body = np.zeros(alpha.shape, dtype="uint8")
+        for y, x0, x1 in group:
+            body[y, x0:x1] = 255
+        # 몸 바로 둘레의 반투명한 테두리까지만 살린다(가장자리가 매끈하게).
+        near = np.asarray(Image.fromarray(body).filter(ImageFilter.MaxFilter(5)))
+        own = Image.fromarray(np.where(near > 0, alpha, 0).astype("uint8"))
+        full = rgba.copy()
+        full.putalpha(own)
+        box = own.getbbox()
+        stages.append(((box[0], box[2]), full.crop(box)))
+    return sorted(stages, key=lambda stage: stage[0])
 
 
 def fit_square(crop, bottom=True):

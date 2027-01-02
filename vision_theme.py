@@ -19,11 +19,21 @@ from PIL import Image
 
 import apppaths
 from brain import load_dotenv_candidates
-from import_theme import cut_background, fit_square, save_theme_frames, segments
+from import_theme import (
+    cut_background,
+    fit_square,
+    save_theme_frames,
+    segments,
+    transparent_stages,
+)
 
 
-MODEL = "gpt-image-2"
+MODEL = "gpt-image-2.6-sunburst"
 IMAGE_SIZE = "1536x1024"
+# 정하지 않으면(auto) 모델이 흰색과 투명을 섞어 보낸다. 흰 배경은 크림색 털과
+# 구별이 안 돼 몸에 구멍이 나므로 투명으로 고정한다. 투명은 PNG 나 WebP 만 된다.
+BACKGROUND = "transparent"
+OUTPUT_FORMAT = "png"
 DEFAULT_QUALITY = "medium"
 QUALITY_CHOICES = ("low", "medium", "high")
 # 새로 만든 테마는 언제나 사용자 폴더에 쌓인다. 설치된 앱 번들 안은 건드리지
@@ -42,7 +52,8 @@ vinyl surface, large simplified rounded forms, NO individual fur strands and no 
 hatching, soft studio lighting with gentle rim light and soft shading on the body itself.
 Chibi proportions: oversized round head, very large glossy dark eyes with two white
 catchlights, tiny rounded paws, short stubby legs, small soft blush on the cheeks.
-Keep the same character identity, three-quarter front-facing angle, and art style in all six.
+Keep the same character identity and art style in all six. Characters 1, 2 and 3 sit facing
+straight toward the viewer; characters 4, 5 and 6 are seen from a three-quarter front angle.
 Make the body grow fatter AND the pose grow lazier from left to right:
 1 slim, sitting upright and tall, bright wide open eyes;
 2 slightly plump, sitting, soft closed smile;
@@ -53,21 +64,23 @@ Make the body grow fatter AND the pose grow lazier from left to right:
 a happy curve.
 Each character must be clearly bigger and lower to the ground than the previous one, so the
 silhouette changes from tall and narrow to short and wide.
-Give every character a soft contour slightly darker than the background so the silhouette
+Give every character a soft contour slightly darker than its fur so the silhouette
 stays readable even for white or cream fur.
+Characters 1, 2 and 3 have their tail completely hidden behind the body: draw no tail on them.
+Characters 4, 5 and 6 have at most one tail, attached at the rump; never draw a second tail.
 Draw the characters large so they fill most of the image height.
-Use a pure white background. Leave a wide empty white gap between neighboring
+Use a fully transparent background. Leave a wide empty gap between neighboring
 characters, at least half a character wide, so that no two characters ever touch or overlap.
 Show exactly one horizontal row of exactly six characters, evenly spaced. no text, no labels, no watermark, no borders, no cast
 shadow on the ground, nothing connecting two characters.
 """
 
 RETRY_PROMPT = """\
-exactly 6 clearly separated characters in one horizontal row, with wide pure white gaps
+exactly 6 clearly separated characters in one horizontal row, with wide empty gaps
 between them. Keep every character fully separate: no touching, no overlap, no props, no
 ground shadow, no reflection, no extra figures, no partial characters cropped at the left or
-right edge. The background must be uniform pure white #FFFFFF with no gradient, no texture,
-and no off-white tint anywhere.
+right edge. The background must be fully transparent with no glow, no gradient, no texture,
+and no tint anywhere.
 """
 
 def _expected_stages() -> str:
@@ -232,6 +245,8 @@ def generate_sheet(photo_path, retry_prompt=False) -> Image.Image:
                 prompt=prompt,
                 size=IMAGE_SIZE,
                 quality=_GENERATION_QUALITY.get(),
+                background=BACKGROUND,
+                output_format=OUTPUT_FORMAT,
             )
         data = response.data or []
         encoded = data[0].b64_json if data else None
@@ -277,6 +292,14 @@ def _theme_target(theme_name: str) -> Path:
 
 
 def _prepare_stages(sheet: Image.Image):
+    shapes = transparent_stages(sheet)
+    if shapes is not None:
+        return (
+            [columns for columns, _ in shapes],
+            [fit_square(crop) for _, crop in shapes],
+        )
+
+    # 투명으로 요청해도 흰 배경 그림이 오면 전처럼 흰색을 지워 나눈다.
     with tempfile.TemporaryDirectory(prefix="memory-cat-sheet-") as temp_dir:
         sheet_path = Path(temp_dir) / "sheet.png"
         sheet.save(sheet_path, format="PNG")
